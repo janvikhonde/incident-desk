@@ -30,6 +30,9 @@ app.use('/api/auth', require('./routes/auth'));
 // Incident routes
 app.use('/api/incidents', auth, require('./routes/incidents'));
 
+// User directory routes
+app.use('/api/users', auth, require('./routes/users'));
+
 // Unknown routes
 app.use((req, res) => {
   res.status(404).json({ message: 'Route not found' });

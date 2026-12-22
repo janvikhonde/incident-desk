@@ -40,7 +40,8 @@ router.post('/register', async (req, res) => {
     const user = await User.create({
       name,
       email,
-      password: hash
+      password: hash,
+      role: 'reporter'
     });
 
     res.status(201).json({
