@@ -5,6 +5,18 @@ const API_URL = (import.meta.env.VITE_API_URL || 'http://localhost:5000/api').re
 const statuses = ['open', 'in_progress', 'resolved', 'closed']
 const categories = ['bug', 'outage', 'security', 'performance', 'other']
 const priorities = ['low', 'medium', 'high', 'critical']
+const statusLabels = {
+  open: 'Open',
+  in_progress: 'In progress',
+  resolved: 'Resolved',
+  closed: 'Closed',
+}
+const priorityLabels = {
+  low: 'Low',
+  medium: 'Medium',
+  high: 'High',
+  critical: 'Critical',
+}
 
 function readSession() {
   try {
@@ -35,6 +47,7 @@ function App() {
   const [authError, setAuthError] = useState('')
   const [authLoading, setAuthLoading] = useState(false)
   const [incidents, setIncidents] = useState([])
+  const [refreshKey, setRefreshKey] = useState(0)
   const [statusFilter, setStatusFilter] = useState('')
   const [loading, setLoading] = useState(true)
   const [listError, setListError] = useState('')
@@ -50,13 +63,12 @@ function App() {
   useEffect(() => {
     if (!session) return undefined
     let active = true
-    const query = statusFilter ? `?${new URLSearchParams({ status: statusFilter })}` : ''
-    request(`/incidents${query}`, { token: session.token })
+    request('/incidents', { token: session.token })
       .then((data) => { if (active) setIncidents(data) })
       .catch((error) => { if (active) setListError(error.message) })
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
-  }, [session, statusFilter])
+  }, [session, refreshKey])
 
   useEffect(() => {
     if (!session || session.user.role !== 'engineer') {
@@ -111,13 +123,12 @@ function App() {
         body: JSON.stringify(incidentForm),
       })
       setIncidentForm({ title: '', description: '', category: 'other', priority: 'medium' })
+      setListError('')
       setLoading(true)
-      const query = statusFilter ? `?${new URLSearchParams({ status: statusFilter })}` : ''
-      setIncidents(await request(`/incidents${query}`, { token: session.token }))
+      setRefreshKey((key) => key + 1)
     } catch (error) {
       setActionError(error.message)
     } finally {
-      setLoading(false)
       setCreating(false)
     }
   }
@@ -132,8 +143,10 @@ function App() {
         body: JSON.stringify(body),
       })
       setIncidents((current) => current
-        .map((item) => item._id === id ? updated : item)
-        .filter((item) => !statusFilter || item.status === statusFilter))
+        .map((item) => item._id === id ? updated : item))
+      setListError('')
+      setLoading(true)
+      setRefreshKey((key) => key + 1)
     } catch (error) {
       setActionError(error.message)
     } finally {
@@ -169,6 +182,14 @@ function App() {
   }
 
   const isEngineer = session.user.role === 'engineer'
+  const visibleIncidents = incidents.filter((incident) => !statusFilter || incident.status === statusFilter)
+  const counts = {
+    total: incidents.length,
+    ...Object.fromEntries(statuses.map((status) => [
+      status,
+      incidents.filter((incident) => incident.status === status).length,
+    ])),
+  }
   return (
     <main className="app-shell">
       <header className="topbar">
@@ -183,32 +204,42 @@ function App() {
         <div><p className="eyebrow">YOUR WORKSPACE</p><h1>Incidents</h1><p className="muted">{isEngineer ? 'Review and manage reported incidents.' : 'Report an issue and follow its progress.'}</p></div>
       </section>
 
+      <section className="summary-grid" aria-label="Incident summary">
+        <article className="summary-card"><span>Total incidents</span><strong>{counts.total}</strong></article>
+        {statuses.map((status) => (
+          <article className={`summary-card summary-${status}`} key={status}>
+            <span>{statusLabels[status]}</span><strong>{counts[status]}</strong>
+          </article>
+        ))}
+      </section>
+
       <section className="content-grid">
         <div className="panel incident-panel">
           <div className="panel-heading">
             <div><h2>{isEngineer ? 'All incidents' : 'Your incidents'}</h2><p className="muted">Track the latest updates</p></div>
             <label className="filter-label">Status
-              <select value={statusFilter} onChange={(event) => { setLoading(true); setListError(''); setStatusFilter(event.target.value) }}>
+              <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
                 <option value="">All statuses</option>
-                {statuses.map((status) => <option key={status} value={status}>{status.replace('_', ' ')}</option>)}
+                {statuses.map((status) => <option key={status} value={status}>{statusLabels[status]}</option>)}
               </select>
             </label>
           </div>
           {listError && <p className="error" role="alert">{listError}</p>}
-          {loading ? <p className="state">Loading incidents…</p> : listError ? null : incidents.length === 0 ? <p className="state">No incidents found. Create one to get started.</p> : (
+          {loading ? <p className="state">Loading incidents…</p> : listError ? null : visibleIncidents.length === 0 ? <p className="state">{statusFilter ? `No ${statusLabels[statusFilter].toLowerCase()} incidents.` : 'No incidents found. Create one to get started.'}</p> : (
             <div className="incident-list">
-              {incidents.map((incident) => (
-                <article className="incident" key={incident._id}>
+              {visibleIncidents.map((incident) => (
+                <article className={`incident priority-${incident.priority}`} key={incident._id}>
                   <div className="incident-title">
                     <div><h3>{incident.title}</h3><p>{incident.description}</p></div>
-                    <span className={`badge ${incident.priority}`}>{incident.priority}</span>
+                    <span className={`badge ${incident.priority}`}>{priorityLabels[incident.priority] || incident.priority}</span>
                   </div>
                   <div className="incident-meta">
-                    <span className="category">{incident.category}</span>
-                    <span className={`status status-${incident.status}`}>{incident.status.replace('_', ' ')}</span>
+                    <span className="category">{incident.category[0].toUpperCase() + incident.category.slice(1)}</span>
+                    <span className={`status status-${incident.status}`}>{statusLabels[incident.status] || incident.status}</span>
+                    <time className="created-date" dateTime={incident.createdAt}>{new Date(incident.createdAt).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })}</time>
                     {isEngineer && <label className="inline-control">Status
                       <select disabled={updating === incident._id} value={incident.status} onChange={(event) => updateIncident(incident._id, 'status', { status: event.target.value })}>
-                        {statuses.map((status) => <option key={status} value={status}>{status.replace('_', ' ')}</option>)}
+                        {statuses.map((status) => <option key={status} value={status}>{statusLabels[status]}</option>)}
                       </select>
                     </label>}
                     {isEngineer && engineers.length > 0 && <label className="inline-control">Assign to
