@@ -27,6 +27,9 @@ app.get('/api/protected', auth, (req, res) => {
 // Authentication routes
 app.use('/api/auth', require('./routes/auth'));
 
+// Incident routes
+app.use('/api/incidents', auth, require('./routes/incidents'));
+
 // Unknown routes
 app.use((req, res) => {
   res.status(404).json({ message: 'Route not found' });
