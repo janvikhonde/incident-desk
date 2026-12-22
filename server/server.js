@@ -1,3 +1,4 @@
+
 require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
@@ -7,9 +8,24 @@ const app = express();
 app.use(cors());
 app.use(express.json());
 
+// JWT middleware
+const auth = require('./middleware/auth');
+
+// Health check route
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok' });
 });
+
+// Protected test route
+app.get('/api/protected', auth, (req, res) => {
+  res.json({
+    message: 'You accessed a protected route successfully!',
+    user: req.user
+  });
+});
+
+// Authentication routes
+app.use('/api/auth', require('./routes/auth'));
 
 // Unknown routes
 app.use((req, res) => {
@@ -32,9 +48,13 @@ async function start() {
     if (!process.env.MONGO_URI) {
       throw new Error('MONGO_URI is missing in .env');
     }
+
     await mongoose.connect(process.env.MONGO_URI);
     console.log('MongoDB connected');
-    app.listen(PORT, () => console.log(`Server running on port ${PORT}`));
+
+    app.listen(PORT, () => {
+      console.log(`Server running on port ${PORT}`);
+    });
   } catch (err) {
     console.error('Startup failed:', err.message);
     process.exit(1);
